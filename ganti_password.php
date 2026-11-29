@@ -1,18 +1,25 @@
 <?php
 /**
  * Ganti Password — untuk semua user yang sedang login (superadmin, admin, user).
- * Password lama wajib diisi; password baru disimpan terenkripsi (bcrypt).
+ * Password lama wajib diisi; password baru disimpan terenkripsi (bcrypt) di db_qc_user,
+ * jadi berlaku juga untuk aplikasi lain yang memakai akun gabungan (E-Display QC).
+ *
+ * Juga dipakai untuk WAJIB GANTI PASSWORD (akun baru / password di-reset admin /
+ * hasil migrasi): selama belum diganti, halaman lain tidak bisa dibuka.
  */
 session_start();
-if (!isset($_SESSION['status']) || $_SESSION['status'] != "login") {
+if (!isset($_SESSION['status']) || !in_array($_SESSION['status'], ['login', 'wajib_ganti'], true)) {
     header("location:login.php");
     exit();
 }
 include 'koneksi.php';
 include_once 'auth.php';
 
-$level_akses = level_akses_saat_ini($koneksi);
+$akun        = akses_saya();
+$level_akses = $akun['level_akses'];
 $my_id       = (int)$_SESSION['id_user'];
+$wajib       = (int)$akun['wajib_ganti_password'] === 1;
+$ku          = koneksi_user();
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -26,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $baru    = (string)($_POST['password_baru'] ?? '');
     $ulangi  = (string)($_POST['password_ulangi'] ?? '');
 
-    $stmt = mysqli_prepare($koneksi, "SELECT password FROM users WHERE id_user = ?");
+    $stmt = mysqli_prepare($ku, "SELECT password FROM users WHERE id_user = ?");
     mysqli_stmt_bind_param($stmt, 'i', $my_id);
     mysqli_stmt_execute($stmt);
     mysqli_stmt_bind_result($stmt, $tersimpan);
@@ -47,10 +54,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pesan = ['danger', 'Password baru harus berbeda dari password lama.'];
     } else {
         $hash = password_hash($baru, PASSWORD_DEFAULT);
-        $stmt = mysqli_prepare($koneksi, "UPDATE users SET password = ? WHERE id_user = ?");
+        $stmt = mysqli_prepare($ku, "UPDATE users SET password = ?, wajib_ganti_password = 0 WHERE id_user = ?");
         mysqli_stmt_bind_param($stmt, 'si', $hash, $my_id);
         mysqli_stmt_execute($stmt);
         mysqli_stmt_close($stmt);
+        if ($wajib) {
+            // Selesai wajib ganti password -> boleh masuk dashboard
+            $_SESSION['status'] = 'login';
+            header('location:index.php');
+            exit();
+        }
         $pesan = ['success', 'Password berhasil diganti. Gunakan password baru saat login berikutnya.'];
     }
 }
@@ -84,7 +97,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body>
 
 <div class="top-navbar d-flex justify-content-between align-items-center">
+    <?php if ($wajib): ?>
+    <span></span>
+    <?php else: ?>
     <a href="index.php" class="btn nav-btn"><i class="fa-solid fa-arrow-left me-1"></i>Dashboard</a>
+    <?php endif; ?>
     <span class="text-white fw-bold" style="letter-spacing:1px;"><i class="fa-solid fa-key me-1"></i>GANTI PASSWORD</span>
     <a href="logout.php" class="btn nav-btn" onclick="return confirm('Yakin ingin keluar?')"><i class="fa-solid fa-right-from-bracket me-1"></i>LOG OUT</a>
 </div>
@@ -96,6 +113,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <small class="opacity-75">NIK <?php echo e($_SESSION['nik'] ?? ''); ?> · <?php echo e(label_level($level_akses)); ?></small>
         </div>
         <div class="card-body">
+            <?php if ($wajib && !$pesan): ?>
+            <div class="alert alert-warning py-2" role="alert" style="font-size:12px;">
+                <i class="fa-solid fa-shield-halved me-1"></i>
+                <strong>Wajib ganti password.</strong> Password Anda baru dibuat atau di-reset, jadi harus diganti
+                dengan password pribadi sebelum melanjutkan. Password ini juga berlaku untuk E-Display QC.
+            </div>
+            <?php endif; ?>
             <?php if ($pesan): ?>
             <div class="alert alert-<?php echo e($pesan[0]); ?> py-2" role="alert"><?php echo e($pesan[1]); ?></div>
             <?php endif; ?>

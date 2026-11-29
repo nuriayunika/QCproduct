@@ -30,6 +30,14 @@
         <div class="alert alert-danger text-center p-2 small fw-semibold" role="alert">
             <i class="fa-solid fa-circle-exclamation me-1"></i> NIK atau Password salah!
         </div>
+    <?php elseif (isset($_GET['pesan']) && $_GET['pesan'] == 'tanpa_akses'): ?>
+        <div class="alert alert-warning text-center p-2 small fw-semibold" role="alert">
+            <i class="fa-solid fa-lock me-1"></i> Akun Anda belum punya akses ke QC Product. Hubungi Admin.
+        </div>
+    <?php elseif (isset($_GET['pesan']) && $_GET['pesan'] == 'nonaktif'): ?>
+        <div class="alert alert-warning text-center p-2 small fw-semibold" role="alert">
+            <i class="fa-solid fa-user-slash me-1"></i> Sesi berakhir: akun atau akses Anda dinonaktifkan. Hubungi Admin.
+        </div>
     <?php elseif (isset($_GET['pesan']) && $_GET['pesan'] == 'reset_ok'): ?>
         <div class="alert alert-success text-center p-2 small fw-semibold" role="alert">
             <i class="fa-solid fa-circle-check me-1"></i> Password berhasil diatur ulang. Silakan login.

@@ -14,6 +14,8 @@ include 'koneksi.php';
 include_once 'auth.php';
 include_once 'kirim_notif_email.php';
 
+$ku = koneksi_user();   // akun & token reset ada di database gabungan db_qc_user
+
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
@@ -32,9 +34,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $user = null;
         if ($nik !== '') {
-            $stmt = mysqli_prepare($koneksi,
-                "SELECT id_user, NIK, nama_lengkap, email, level_akses FROM users WHERE NIK = ? LIMIT 1");
-            mysqli_stmt_bind_param($stmt, 's', $nik);
+            // Level yang menentukan boleh/tidaknya reset lewat email = level akses QC Product
+            $app  = APP_KODE;
+            $stmt = mysqli_prepare($ku,
+                "SELECT u.id_user, u.nik AS NIK, u.nama_lengkap, u.email, a.level_akses
+                   FROM users u
+                   JOIN user_akses a ON a.id_user = u.id_user AND a.aplikasi = ? AND a.aktif = 1
+                  WHERE u.nik = ? AND u.status = 1 LIMIT 1");
+            mysqli_stmt_bind_param($stmt, 'ss', $app, $nik);
             mysqli_stmt_execute($stmt);
             $user = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
             mysqli_stmt_close($stmt);
@@ -48,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id = (int)$user['id_user'];
 
             // Batasi jumlah permintaan supaya email tidak dibanjiri
-            $stmt = mysqli_prepare($koneksi,
+            $stmt = mysqli_prepare($ku,
                 "SELECT COUNT(*) FROM password_reset WHERE id_user = ? AND created_at > NOW() - INTERVAL 15 MINUTE");
             mysqli_stmt_bind_param($stmt, 'i', $id);
             mysqli_stmt_execute($stmt);
@@ -65,13 +72,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $menit = RESET_TOKEN_MENIT;
 
                 // Link lama yang belum dipakai jadi tidak berlaku; hanya link terbaru yang aktif
-                $stmt = mysqli_prepare($koneksi,
+                $stmt = mysqli_prepare($ku,
                     "UPDATE password_reset SET used_at = NOW() WHERE id_user = ? AND used_at IS NULL");
                 mysqli_stmt_bind_param($stmt, 'i', $id);
                 mysqli_stmt_execute($stmt);
                 mysqli_stmt_close($stmt);
 
-                $stmt = mysqli_prepare($koneksi,
+                $stmt = mysqli_prepare($ku,
                     "INSERT INTO password_reset (id_user, token_hash, expires_at, ip)
                      VALUES (?, ?, NOW() + INTERVAL ? MINUTE, ?)");
                 mysqli_stmt_bind_param($stmt, 'isis', $id, $hash, $menit, $ip);

@@ -4,6 +4,8 @@
 // Notifikasi email via Brevo (Sendinblue) API
 // ============================================================
 
+include_once __DIR__ . '/auth.php';   // koneksi_user() & app_url()
+
 $_env = parse_ini_file(__DIR__ . '/.env') ?: [];
 define('BREVO_API_KEY', $_env['BREVO_API_KEY'] ?? '');
 define('BREVO_FROM_EMAIL', 'noreply@yanmar.co.id'); // email pengirim terdaftar di Brevo
@@ -106,29 +108,36 @@ function emailTemplate($title, $content) {
 }
 
 /**
- * Ambil email user berdasarkan role dari DB
+ * Ambil email user aktif berdasarkan jabatan QC Product (dari database akun gabungan db_qc_user).
+ * Parameter $koneksi dibiarkan demi kompatibilitas pemanggil lama.
  */
 function getEmailsByRole($koneksi, $role) {
-    $role_esc = mysqli_real_escape_string($koneksi, $role);
-    $q = mysqli_query($koneksi,
-        "SELECT email FROM users 
-         WHERE LOWER(role) LIKE '%$role_esc%' 
-           AND email IS NOT NULL 
-           AND email != ''");
+    $app  = APP_KODE;
+    $pola = '%' . strtolower((string)$role) . '%';
+    $stmt = mysqli_prepare(koneksi_user(),
+        "SELECT u.email FROM users u
+           JOIN user_akses a ON a.id_user = u.id_user AND a.aplikasi = ?
+          WHERE LOWER(a.jabatan) LIKE ? AND a.aktif = 1 AND u.status = 1
+            AND u.email IS NOT NULL AND u.email <> ''");
+    mysqli_stmt_bind_param($stmt, 'ss', $app, $pola);
+    mysqli_stmt_execute($stmt);
+    $q = mysqli_stmt_get_result($stmt);
     $emails = [];
-    if ($q) while ($r = mysqli_fetch_assoc($q)) $emails[] = $r['email'];
+    while ($r = mysqli_fetch_assoc($q)) $emails[] = $r['email'];
+    mysqli_stmt_close($stmt);
     return $emails;
 }
 
 /**
- * Ambil email user berdasarkan nama lengkap
+ * Ambil email user berdasarkan nama lengkap (dari db_qc_user)
  */
 function getEmailOperator($koneksi, $operator_name) {
-    $name_esc = mysqli_real_escape_string($koneksi, $operator_name);
-    $q = mysqli_query($koneksi,
-        "SELECT email FROM users WHERE nama_lengkap = '$name_esc' LIMIT 1");
-    if ($q && $r = mysqli_fetch_assoc($q)) return $r['email'];
-    return null;
+    $stmt = mysqli_prepare(koneksi_user(), "SELECT email FROM users WHERE nama_lengkap = ? LIMIT 1");
+    mysqli_stmt_bind_param($stmt, 's', $operator_name);
+    mysqli_stmt_execute($stmt);
+    $r = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+    mysqli_stmt_close($stmt);
+    return $r['email'] ?? null;
 }
 
 /**
@@ -187,7 +196,7 @@ function notifApprovalAction($koneksi, $action, $stage, $role, $test_run_id, $ap
             </table>
         </div>
         <p>Silakan login ke sistem QC untuk melakukan review dan approval.</p>
-        <a href='http://localhost/QCproduct/' class='btn'>Buka Dashboard Approval</a>
+        <a href='" . htmlspecialchars(app_url() . '/', ENT_QUOTES) . "' class='btn'>Buka Dashboard Approval</a>
     ";
 
     $sent = kirimEmail($to, $subject, $body);

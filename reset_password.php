@@ -7,6 +7,8 @@ session_start();
 include 'koneksi.php';
 include_once 'auth.php';
 
+$ku = koneksi_user();   // akun & token reset ada di database gabungan db_qc_user
+
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
@@ -31,11 +33,11 @@ if ($akun && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $id   = (int)$akun['id_user'];
         $hash = password_hash($baru, PASSWORD_DEFAULT);
 
-        mysqli_begin_transaction($koneksi);
+        mysqli_begin_transaction($ku);
 
         // Klaim token dulu (sekali pakai): kalau 0 baris, token baru saja dipakai request lain
         $reset_id = (int)$akun['reset_id'];
-        $stmt = mysqli_prepare($koneksi,
+        $stmt = mysqli_prepare($ku,
             "UPDATE password_reset SET used_at = NOW() WHERE id = ? AND used_at IS NULL AND expires_at > NOW()");
         mysqli_stmt_bind_param($stmt, 'i', $reset_id);
         mysqli_stmt_execute($stmt);
@@ -43,21 +45,21 @@ if ($akun && $_SERVER['REQUEST_METHOD'] === 'POST') {
         mysqli_stmt_close($stmt);
 
         if ($diklaim !== 1) {
-            mysqli_rollback($koneksi);
+            mysqli_rollback($ku);
             $akun = null; // tampilkan pesan link tidak valid
         } else {
-            $stmt = mysqli_prepare($koneksi, "UPDATE users SET password = ? WHERE id_user = ?");
+            $stmt = mysqli_prepare($ku, "UPDATE users SET password = ?, wajib_ganti_password = 0 WHERE id_user = ?");
             mysqli_stmt_bind_param($stmt, 'si', $hash, $id);
             mysqli_stmt_execute($stmt);
             mysqli_stmt_close($stmt);
 
             // Link reset lain milik akun ini juga jadi tidak berlaku
-            $stmt = mysqli_prepare($koneksi,
+            $stmt = mysqli_prepare($ku,
                 "UPDATE password_reset SET used_at = NOW() WHERE id_user = ? AND used_at IS NULL");
             mysqli_stmt_bind_param($stmt, 'i', $id);
             mysqli_stmt_execute($stmt);
             mysqli_stmt_close($stmt);
-            mysqli_commit($koneksi);
+            mysqli_commit($ku);
 
             header('location:login.php?pesan=reset_ok');
             exit();
