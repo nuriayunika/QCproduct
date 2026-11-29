@@ -4,9 +4,12 @@ if (!isset($_SESSION['status']) || $_SESSION['status'] != "login") {
     header("location:login.php"); exit();
 }
 include 'koneksi.php';
+include_once 'auth.php';
 
 $role = strtolower(trim($_SESSION['role']));
-$is_supervisor_up = strpos($role, 'supervisor') !== false || strpos($role, 'manager') !== false;
+// Boleh akses: jabatan Supervisor ke atas, atau level Admin/Superadmin
+$is_supervisor_up = strpos($role, 'supervisor') !== false || strpos($role, 'manager') !== false
+                    || is_admin_ke_atas($koneksi);
 if (!$is_supervisor_up) {
     die('<div style="font-family:Arial;padding:40px;text-align:center;color:#7B1D1D;">Akses ditolak.</div>');
 }

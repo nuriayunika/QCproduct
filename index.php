@@ -5,10 +5,16 @@ if(!isset($_SESSION['status']) || $_SESSION['status'] != "login"){
     header("location:login.php");
     exit();
 }
-include 'koneksi.php'; 
+include 'koneksi.php';
+include_once 'auth.php';
 
 // Ambil role, lowercase & trim untuk konsistensi perbandingan
 $role = strtolower(trim($_SESSION['role']));
+
+// Level akses aplikasi (superadmin / admin / user) — terpisah dari jabatan ($role)
+$level_akses   = level_akses_saat_ini($koneksi);
+$is_superadmin = ($level_akses === 'superadmin');
+$is_admin_up   = in_array($level_akses, ['superadmin', 'admin'], true);
 
 // is_operator: role apapun yang MENGANDUNG kata "operator"
 $is_operator = (strpos($role, 'operator') !== false || strpos($role, 'foreman') !== false);
@@ -40,6 +46,15 @@ $is_approver = (
     strpos($role, 'supervisor') !== false ||
     strpos($role, 'manager')    !== false   // menangkap: manager, assistant_manager, asisten_manager
 );
+
+// Mode monitoring: Superadmin/Admin yang jabatannya tidak ikut alur input/approval
+// (mis. admin_sistem) tetap bisa melihat dashboard approval ketiga modul, baca saja.
+// Tombol Approve/Reject tidak muncul karena jabatannya tidak punya level approval.
+$is_monitor = ($is_admin_up && !$is_operator && !$is_approver);
+if ($is_monitor) $is_approver = true;
+
+// Batch PDF: Supervisor ke atas, atau level Admin/Superadmin
+$can_batch_pdf = (strpos($role, 'supervisor') !== false || strpos($role, 'manager') !== false || $is_admin_up);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -130,6 +145,8 @@ $is_approver = (
             font-weight: 700; padding: 2px 7px; border-radius: 4px;
             text-transform: uppercase; letter-spacing: 0.5px;
         }
+        .user-pill .role-badge.level-superadmin { background: #f5c518; color: #3d1010; }
+        .user-pill .role-badge.level-admin      { background: #fff; color: var(--maroon); }
         .btn-logout {
             background: rgba(255,255,255,0.15); border: 1.5px solid rgba(255,255,255,0.4);
             color: #fff; font-size: 11px; font-weight: 700; border-radius: 6px;
@@ -474,13 +491,20 @@ function renderApprovalTable($dataTable, $stage, $levels, $role, $koneksi) {
         <?php else: ?>
         <span></span>
         <?php endif; ?>
-        <a href="<?php
+        <?php
             $exportParams = $_GET;
             $exportParams['stage'] = $stage;
-            echo htmlspecialchars('export_approval_csv.php?' . http_build_query($exportParams));
-        ?>" class="btn btn-sm fw-bold" style="background:#198754;color:#fff;">
-            <i class="fa-solid fa-file-csv me-1"></i>Export CSV<?php echo $anyFilterActive ? ' (sesuai filter)' : ''; ?>
-        </a>
+            $exportBase = 'export_approval_csv.php?' . http_build_query($exportParams);
+        ?>
+        <div class="dropdown">
+            <button class="btn btn-sm fw-bold dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="background:#198754;color:#fff;">
+                <i class="fa-solid fa-file-export me-1"></i>Export<?php echo $anyFilterActive ? ' (sesuai filter)' : ''; ?>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="<?php echo htmlspecialchars($exportBase . '&format=csv'); ?>"><i class="fa-solid fa-file-csv me-2 text-success"></i>Export CSV (.csv)</a></li>
+                <li><a class="dropdown-item" href="<?php echo htmlspecialchars($exportBase . '&format=xlsx'); ?>"><i class="fa-solid fa-file-excel me-2 text-success"></i>Export Excel (.xlsx)</a></li>
+            </ul>
+        </div>
     </div>
     <div class="table-responsive">
     <table class="table table-bordered table-hover approval-table mb-0">
@@ -815,7 +839,7 @@ function renderApprovalTable($dataTable, $stage, $levels, $role, $koneksi) {
             <button type="button" class="btn approval-nav-btn" id="btn-packing" onclick="switchModule('packing')">
                 <i class="fa-solid fa-box me-1"></i>Packing
             </button>
-            <?php if(strpos($role,'supervisor')!==false || strpos($role,'manager')!==false): ?>
+            <?php if($can_batch_pdf): ?>
             <div style="width:1px; background:rgba(255,255,255,0.3); height:24px; margin:0 4px;"></div>
             <a href="batch_pdf.php" class="btn qc-nav-btn" style="background:rgba(255,255,255,0.15); border-color:rgba(255,255,255,0.5);">
                 <i class="fa-solid fa-file-pdf me-1"></i>Batch PDF
@@ -825,11 +849,20 @@ function renderApprovalTable($dataTable, $stage, $levels, $role, $koneksi) {
     </div>
 
     <div class="d-flex align-items-center gap-2">
+        <?php if($is_admin_up): ?>
+        <a href="kelola_user.php" class="btn qc-nav-btn" style="background:rgba(255,255,255,0.15); border-color:rgba(255,255,255,0.5);">
+            <i class="fa-solid fa-users-gear me-1"></i>Kelola User
+        </a>
+        <?php endif; ?>
         <div class="user-pill">
             <i class="fa-solid fa-user-gear text-white opacity-75" style="font-size:13px;"></i>
             <span class="user-name"><?php echo htmlspecialchars($_SESSION['nama_lengkap']); ?></span>
-            <span class="role-badge"><?php echo str_replace('_', ' ', $_SESSION['role']); ?></span>
+            <span class="role-badge"><?php echo htmlspecialchars(str_replace('_', ' ', $_SESSION['role'])); ?></span>
+            <span class="role-badge level-<?php echo htmlspecialchars($level_akses); ?>"><?php echo htmlspecialchars(label_level($level_akses)); ?></span>
         </div>
+        <a href="ganti_password.php" class="btn btn-logout" title="Ganti Password">
+            <i class="fa-solid fa-key"></i>
+        </a>
         <a href="logout.php" class="btn btn-logout"
            onclick="return confirm('Yakin ingin keluar?')">
             <i class="fa-solid fa-right-from-bracket me-1"></i>LOG OUT
@@ -1809,6 +1842,15 @@ function renderApprovalTable($dataTable, $stage, $levels, $role, $koneksi) {
 <!-- ===================================================
      APPROVER VIEW — DASHBOARD APPROVAL
 =================================================== -->
+<?php if($is_monitor): ?>
+<div class="container-fluid">
+    <div class="alert alert-secondary py-2 mb-3" style="font-size:12px;">
+        <i class="fa-solid fa-eye me-1"></i>
+        <strong>Mode Monitoring (<?php echo htmlspecialchars(label_level($level_akses)); ?>)</strong> —
+        Anda melihat data approval semua modul. Tombol Approve/Reject hanya muncul untuk jabatan approver (Foreman / Supervisor).
+    </div>
+</div>
+<?php endif; ?>
 
 
 <!-- ---- TAB: TEST RUNNING APPROVAL (Foreman only) ---- -->
@@ -2253,9 +2295,19 @@ function lihatDetail(recordId, modul, approveId, stage, role, readOnly) {
     _detailModal.show();
 
     // Load detail via AJAX
+    // Pengaman: kalau 25 detik masih loading / ada error JS di dalam proses render,
+    // tampilkan pesan yang jelas (bukan spinner terus-terusan).
+    var _detailGuard = setTimeout(function() {
+        var el = document.getElementById('modalDetailBody');
+        if (el && el.querySelector('.spinner-border')) {
+            el.innerHTML = '<div class="alert alert-warning">Data belum juga termuat (server lambat / tidak merespon). Tutup lalu coba lagi, atau cek tab Network di browser (F12).</div>';
+        }
+    }, 25000);
     $.get('get_detail_approval.php', { id: recordId, modul: modul }, function(res) {
-        if (res.status !== 'ok') {
-            document.getElementById('modalDetailBody').innerHTML = '<div class="alert alert-danger">Gagal memuat data: ' + res.message + '</div>';
+      clearTimeout(_detailGuard);
+      try {
+        if (!res || res.status !== 'ok') {
+            document.getElementById('modalDetailBody').innerHTML = '<div class="alert alert-danger">Gagal memuat data: ' + (res && res.message ? res.message : 'respon tidak valid') + '</div>';
             return;
         }
 
@@ -2515,8 +2567,14 @@ function lihatDetail(recordId, modul, approveId, stage, role, readOnly) {
         } else {
             finalizeDetailModal();
         }
-    }, 'json').fail(function() {
-        document.getElementById('modalDetailBody').innerHTML = '<div class="alert alert-danger">Gagal memuat data.</div>';
+      } catch (err) {
+        console.error('lihatDetail error:', err);
+        document.getElementById('modalDetailBody').innerHTML = '<div class="alert alert-danger">Gagal menampilkan data: ' + (err && err.message ? err.message : err) + '</div>';
+      }
+    }, 'json').fail(function(xhr, status, error) {
+        clearTimeout(_detailGuard);
+        console.error('get_detail_approval gagal:', status, error, xhr && xhr.responseText ? xhr.responseText.substring(0, 500) : '');
+        document.getElementById('modalDetailBody').innerHTML = '<div class="alert alert-danger">Gagal memuat data (' + (status || 'error') + '). Buka F12 > Console untuk detailnya.</div>';
     });
 }
 

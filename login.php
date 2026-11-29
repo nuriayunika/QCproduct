@@ -30,6 +30,10 @@
         <div class="alert alert-danger text-center p-2 small fw-semibold" role="alert">
             <i class="fa-solid fa-circle-exclamation me-1"></i> NIK atau Password salah!
         </div>
+    <?php elseif (isset($_GET['pesan']) && $_GET['pesan'] == 'reset_ok'): ?>
+        <div class="alert alert-success text-center p-2 small fw-semibold" role="alert">
+            <i class="fa-solid fa-circle-check me-1"></i> Password berhasil diatur ulang. Silakan login.
+        </div>
     <?php endif; ?>
 
     <form action="proses_login.php" method="POST">
@@ -51,6 +55,11 @@
             <i class="fa-solid fa-right-to-bracket me-1"></i> MASUK KE DASHBOARD
         </button>
     </form>
+    <div class="text-center mt-3">
+        <a href="lupa_password.php" class="small text-decoration-none">
+            <i class="fa-solid fa-key me-1"></i>Lupa password?
+        </a>
+    </div>
 </div>
 
 </body>
