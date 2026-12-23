@@ -3268,7 +3268,10 @@ function resetFIForm() {
 // Search + dropdown buat pilih Engine (dipakai di FI & Packing),
 // supaya nggak perlu scroll <select> panjang kalau datanya banyak.
 // -------------------------------------------------------
-function initSearchableEngineSelect(searchId, dropdownId, selectId) {
+// Engine yang sedang di-reject per modul: { modul: { engine_no: id data } }, diisi loadReworkList().
+var engineDireject = {};
+
+function initSearchableEngineSelect(searchId, dropdownId, selectId, modul) {
     var $search   = $('#' + searchId);
     var $dropdown = $('#' + dropdownId);
     var $select   = $('#' + selectId);
@@ -3315,6 +3318,16 @@ function initSearchableEngineSelect(searchId, dropdownId, selectId) {
                 $row.html('<strong>' + item.value + '</strong> &mdash; ' + item.model + ' &middot; ' + item.date);
                 $row.on('mousedown', function(e) {
                     e.preventDefault(); // supaya blur nggak nutup dropdown sebelum klik kepilih
+                    // Engine yang sedang di-reject: arahkan ke Edit & Rework. Form baru tetap boleh,
+                    // karena di mode rework item yang sudah OK (dan fotonya) terkunci.
+                    var idReject = (engineDireject[modul] || {})[item.value];
+                    if (idReject && confirm('Engine ' + item.value + ' sedang di-reject.\n\n' +
+                            'OK = buka Edit & Rework (perbaiki data yang sudah ada).\n' +
+                            'Batal = isi ulang semuanya dari awal sebagai data baru.')) {
+                        $dropdown.hide();
+                        loadForRework(modul, idReject);
+                        return;
+                    }
                     $select.val(item.value).trigger('change');
                     $search.val(item.value + ' — ' + item.model + ' · ' + item.date);
                     $dropdown.hide();
@@ -3360,8 +3373,8 @@ function initSearchableEngineSelect(searchId, dropdownId, selectId) {
     };
 }
 
-var resetFiEngineSearch = initSearchableEngineSelect('fi_engine_search', 'fi_engine_dropdown', 'fi_engine_select');
-var resetPkEngineSearch = initSearchableEngineSelect('pk_engine_search', 'pk_engine_dropdown', 'pk_engine_select');
+var resetFiEngineSearch = initSearchableEngineSelect('fi_engine_search', 'fi_engine_dropdown', 'fi_engine_select', 'final_inspection');
+var resetPkEngineSearch = initSearchableEngineSelect('pk_engine_search', 'pk_engine_dropdown', 'pk_engine_select', 'packing');
 
 // -------------------------------------------------------
 // Load checklist Packing otomatis saat tab packing dibuka
@@ -3428,6 +3441,8 @@ if (window.location.hash === '#packing') { $(document).ready(function(){ loadPac
 // =========================================================
 function loadReworkList(modul, panelId, listId) {
     $.get('ambil_rework_list.php', { modul: modul }, function(res) {
+        engineDireject[modul] = {};
+        (res.list || []).forEach(function(item) { engineDireject[modul][item.engine_no] = item.id; });
         if (res.status !== 'ok' || !res.list || res.list.length === 0) {
             $('#' + panelId).hide();
             return;

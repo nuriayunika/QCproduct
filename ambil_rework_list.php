@@ -25,10 +25,15 @@ $date_col = $map[$modul]['date_col'];
 // Ambil record yang REJECTED TERAKHIR statusnya buat stage ini (belum ada rework-submit
 // yang menimpanya - begitu di-rework, row approvals rejected-nya dihapus, jadi otomatis
 // hilang dari list ini).
+// Hanya data TERBARU tiap engine: kalau operator mengisi ulang lewat form baru (bukan tombol
+// Edit & Rework), data lama yang di-reject tetap tersimpan tapi tidak perlu dirework lagi.
 $rows = mysqli_query($koneksi, "
     SELECT t.id, t.engine_no, t.engine_model, t.$date_col AS tgl, a.rejection_note, a.role AS rejected_by, a.created_at AS rejected_at
     FROM `$table` t
     INNER JOIN approvals a ON a.test_run_id = t.id AND a.stage = '$stage' AND a.status = 'rejected'
+    WHERE NOT EXISTS (
+        SELECT 1 FROM `$table` baru WHERE baru.engine_no = t.engine_no AND baru.id > t.id
+    )
     ORDER BY a.created_at DESC
 ");
 
